@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pudgy's Game</title>
+    <style>
+        :root {
+            --primary: #4CC9F0;
+            --bg: #E0F7FA;
+            --card-bg: #FFFFFF;
+        }
+
+        body {
+            font-family: 'Comic Sans MS', 'Chalkboard SE', sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            user-select: none;
+        }
+
+        /* --- Layout --- */
+        #game-stage {
+            display: flex;
+            flex-direction: row;
+            justify-content: space-between;
+            align-items: center;
+            height: 100%;
+            padding: 20px;
+            box-sizing: border-box;
+            opacity: 1;
+            transition: opacity 0.5s ease-in-out;
+        }
+
+        .side-column {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            height: 100%;
+        }
+
+        .center-column {
+            flex: 2;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* --- Character --- */
+        .character-wrapper {
+            width: 380px;
+            height: 380px;
+            border-radius: 50%;
+            background: white;
+            border: 10px solid white;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+
+        .character-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* --- Bubble --- */
+        .bubble {
+            background: white;
+            padding: 20px 30px;
+            border-radius: 40px;
+            font-size: 26px;
+            text-align: center;
+            color: #333;
+            border: 5px solid var(--primary);
+            margin-bottom: 20px;
+            position: relative;
+            max-width: 80%;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .bubble::after {
+            content: '';
+            position: absolute;
+            bottom: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-width: 15px 15px 0;
+            border-style: solid;
+            border-color: var(--primary) transparent;
+        }
+
+        /* --- Cards --- */
+        .card {
+            background: white;
+            padding: 10px;
+            border-radius: 20px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+            cursor: pointer;
+            transition: transform 0.2s;
+            border: 5px solid transparent;
+            width: 130px;
+            height: 130px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .card img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+        }
+
+        .card:hover { transform: scale(1.1); }
+        .card:active { transform: scale(0.95); }
+        .dragging { opacity: 0.5; transform: scale(0.9); }
+
+        /* States */
+        .correct-answer {
+            border-color: #2EC4B6 !important;
+            background-color: #E0F2F1 !important;
+            transform: scale(1.1);
+        }
+
+        .character-success {
+            border-color: #2EC4B6;
+            box-shadow: 0 0 50px rgba(46, 196, 182, 0.5);
+        }
+
+        .character-wrong {
+            border-color: #F72585;
+            animation: shake 0.5s;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+
+        .audio-btn {
+            margin-top: 15px;
+            background: var(--primary);
+            border: none;
+            border-radius: 50%;
+            width: 60px;
+            height: 60px;
+            font-size: 30px;
+            color: white;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #3aa8ca;
+        }
+        .audio-btn:active { transform: translateY(3px); box-shadow: none;}
+
+        /* Mobile */
+        @media (max-width: 1000px) {
+            #game-stage { flex-direction: column; overflow-y: auto; justify-content: flex-start; }
+            .side-column { flex-direction: row; height: auto; width: 100%; gap: 10px; flex: none; }
+            .center-column { order: -1; margin: 20px 0; flex: none; }
+            .character-wrapper { width: 200px; height: 200px; }
+            .card { width: 90px; height: 90px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-stage">
+    <div class="side-column" id="left-zone"></div>
+
+    <div class="center-column">
+        <div class="bubble" id="text-display">Loading...</div>
+        <div class="character-wrapper" id="drop-target">
+            <img id="char-img" class="character-img" src="" alt="Character">
+        </div>
+        <button class="audio-btn" onclick="speakCurrent()">🔊</button>
+    </div>
+
+    <div class="side-column" id="right-zone"></div>
+</div>
+
+<script>
+    // =========================================================
+    // 1. REACTION GIFS
+    // =========================================================
+
+    const GIF_IDLE = "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExZXg4dG90dmYybm11M3RrM3Uwd3MzOGR4eDBpbnA4cDM0bWU5YXl3OSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/NuD1Jei1V89ywdZD3B/giphy.gif";
+    const GIF_WRONG = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNWgxMjVmcGJzY2VzODV5bHRyc2JqbnlsZDE3dzVoN2lsdzJrMWlxOSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/sf0IO20KVdCNRevLbI/giphy.gif";
+    const GIF_SEE_ANIMAL = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMmRkeHRsZXd5eGgwbGp1YTlob2hmMnp3c3pjeTl3dWFmazc4M3huciZlcD12MV9naWZzX3NlYXJjaCZjdD1n/EhDVSJIkhffLpLDLKl/giphy.gif";
+
+    const GIF_BED       = "https://media4.giphy.com/media/v1.Y2lkPTc5MGI3NjExZ2gyZjdxMGlnaHRuY3RpM3Ewbmhyb3JncDF3NzVoM3hrdXN0NjRwMCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/tjLYs7w2J8JKZf5mSC/giphy.gif";
+    const GIF_PIZZA     = "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExOWg4eHU4ejU0MDF4dDRydHB2b3A2aHU0OHQwZ3EwM3AzNjFnMTFoeiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/nVJdtfleo88gORNfwN/giphy.gif";
+    const GIF_MILK      = "https://media1.giphy.com/media/v1.Y2lkPTc5MGI3NjExc2t3ZHAzdjFlZHQ4d2Q3MDV0eGQ5cTRmZ3hzNTBlOGc5aGd6M2RmOCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/CHtxwWRv3FzAciknag/giphy.gif";
+    const GIF_HOTDOG    = "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3c25lNXlrcnM4eWd2aXRhOG44bHl2ZjIycWJwdDRwN3d0cGtmaXd3eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/DwaWwIV3QxqvwhaK87/giphy.gif";
+    const GIF_COOKIES   = "https://media.giphy.com/media/v1.Y2lkPWVjZjA1ZTQ3c25lNXlrcnM4eWd2aXRhOG44bHl2ZjIycWJwdDRwN3d0cGtmaXd3eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/5x6B8awMCefqL7tKcd/giphy.gif";
+    const GIF_BANANA    = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNW0ybngybmJzaXF4dXQ5YTR2ODVtejJmN2E3azl0Z3pzdHFweGx1ZSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/1Tk1zs3UCFjtsnIP2g/giphy.gif";
+    const GIF_BURGER    = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbnJiZXpzbmdubzR1bnUycTR5OHdxczJnbGFsYzFqYzc0a2tidHFvZiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Sba0833jhdkpFoxpeV/giphy.gif";
+    const GIF_FRIES     = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbHM1djNiZTRqZHYwOTRzdDA3MjJhcTA5aDRrczdxNHJtMmpjNW5nZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/BHs7I2HPb1cq6YvoGP/giphy.gif";
+    const GIF_CHICKEN   = "https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExcGRyM3lvc3Y1dmxwNHhjaXoxYTJud2FibDhrbXdyZWZ4eHhua3ludiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/asZMjWYgX7zaQDBStc/giphy.gif";
+    const GIF_COKE      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYjlwc2prNTR3ZG95NmMzc2IzNGZkdzI4b2hkaDc4ejNmaWdydnE5eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/WgPygkVJWle1KhCILz/giphy.gif";
+    const GIF_WATER     = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMXFwcXkyYTZhZ2M0YXBmNGN3eTNuNWl1Z2FjbWZtZWJjM3djbG01NiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/1c8HYO2jh5PAUSc7GT/giphy.gif";
+    const GIF_PINEAPPLE = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdHJjYXRvYWY2dG0zbWl4NDk4MnhsdHM5NzEzOGRlamp6cTBibWFvayZlcD12MV9naWZzX3NlYXJjaCZjdD1n/U8QlSL9e77HKWYWSvx/giphy.gif";
+    const GIF_TV        = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExYWF1eDVueWM2NHgyeW1rMjU2Nm9hOTdxNGwzbzc1M3duaDJtdmI3eSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/Af0tpvQR5nbm5qB25T/giphy.gif";
+    const GIF_DANCE     = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExMWNzazc3aHFxcGt3enFuMWRvZ3YzZjQ1OW9ka212d3dqM213bG1rdiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/YYSNzzVrIvbpIP0G83/giphy.gif";
+    const GIF_BIKE      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExbjdnZHZrcjhzZzZuY2t2YXM2cG9xZ2gwaXp1bjhsOW5wOG50YWhiOCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/22irQdTk71DaGmBUQN/giphy.gif"; 
+    const GIF_SKATE     = "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjExM3Fwbzl1cXZ2dTk2cWgzeXkyMmhkNGN5bGxvenJmeDhqdjhjbWo5ZCZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/bUb65JMBjPhFjPDrQm/giphy.gif";
+    const GIF_READ      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExemh1dHF4NWprcTdjZTF5N2JsNTJvOTJ5OXhvZ203NHFrbTk5MWo0MCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/dtXeIUee13lTzcE1hG/giphy.gif";
+    const GIF_BATH      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNW13NXMxcDhxc3k0MzE5ZmpjcWFmdTgzZTI0MGxuMGN5b3hlamRsZyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/vOXZQLCJmHifSbHWh7/giphy.gif";
+    const GIF_WASH      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExazU4YTd3aXcwamd5MzljYWFkemx1NHN2MGF1OW9yaWpma2w1dDBkbyZlcD12MV9naWZzX3NlYXJjaCZjdD1n/rx2mHCmbb1cj1zV0zr/giphy.gif";
+    const GIF_BRUSH     = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdm5mNmo4aTNkYzdyODBjcnZnbno3Y3J1MXdhcHV4cGZvZ2FmZWN0MiZlcD12MV9naWZzX3NlYXJjaCZjdD1n/JX3UUdp5D5xNy9h0f1/giphy.gif";
+    const GIF_UMBRELLA  = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExajk4aXIya2ozb2pscXRueXlhdGVtOTUydXV1b3g1Mzd5cno4bDlxOCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/VcUA2cirkzfofFt1BM/giphy.gif";
+    const GIF_PARK      = "https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExcWZqanNhNDRibnVsbmlsY3NscmFwN3lpeGU5NDdlMGFzd21mY3oxdSZlcD12MV9naWZzX3NlYXJjaCZjdD1n/HRKhFvp3Rn7AAN7WWT/giphy.gif";
+    
+    // CAKE PLACEHOLDER
+    const GIF_CAKE      = "https://media3.giphy.com/media/v1.Y2lkPTc5MGI3NjExaWY3dnY3dmdpODczcG5leW5oNXVwOW04aTFobDc2YTVlbHp5M3B2NSZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/uJTjOleF6DKW7LHzop/giphy.gif";
+
+    // =========================================================
+    // 2. ASSETS: ARASAAC SYMBOLS
+    // =========================================================
+    const ARA_BASE = "https://static.arasaac.org/pictograms";
+    const getAra = (id) => `${ARA_BASE}/${id}/${id}_500.png`;
+
+    const IMGS = {
+        cat:      getAra(9881),
+        dog:      getAra(2517),
+        penguin:  getAra(3243),
+        giraffe:  getAra(2437),
+        lion:     getAra(2449),
+        tiger:    getAra(2590),
+        koala:    getAra(2954),
+        cheetah:  getAra(2942), 
+        monkey:   getAra(2410),
+        shark:    getAra(2589),
+        milk:     getAra(2445),
+        water:    getAra(2248),
+        coke:     getAra(2338),
+        burger:   getAra(2419),
+        banana:   getAra(2530),
+        fries:    getAra(5400),
+        pineapple:getAra(2525),
+        hotdog:   getAra(7201),
+        chicken:  getAra(6597), 
+        cookies:  getAra(6525),
+        pizza:    getAra(2527),
+        sleep:    getAra(6479),
+        wash:     getAra(2443),
+        bath:     getAra(2271),
+        brush:    getAra(2326),
+        skate:    getAra(9019), 
+        read:     getAra(7141),
+        tv:       getAra(29123),
+        dance:    getAra(2653),
+        park:     getAra(2859), 
+        umbrella: getAra(2500)
+    };
+
+    const ALL_DISTRACTORS = Object.values(IMGS);
+
+    // =========================================================
+    // 3. LANGUAGE MODELLING & REWARDS
+    // =========================================================
+    
+    const REWARDS = [
+        "Yay! Good job!",
+        "You are so smart!",
+        "That is correct!",
+        "Awesome!",
+        "You found it!",
+        "Great work!",
+        "Fantastic!"
+    ];
+
+    function getAnimalSentence(animalName) {
+        const phrases = [
+            `Look! I see a ${animalName}.`,
+            `Wow! There is a ${animalName}.`,
+            `Do you see the ${animalName}?`,
+            `Find the ${animalName}.`,
+            `Look at the ${animalName}.`
+        ];
+        return phrases[Math.floor(Math.random() * phrases.length)];
+    }
+
+    function getFoodSentence(foodName) {
+        const phrases = [
+            `Ooh, I am so hungry. I want ${foodName}.`,
+            `Time for dinner! Let's have ${foodName}.`,
+            `Yummy! Can I have ${foodName}?`,
+            `My tummy is rumbling for ${foodName}.`,
+            `I want to eat ${foodName}.`
+        ];
+        return phrases[Math.floor(Math.random() * phrases.length)];
+    }
+
+    function getActionSentence(actionName) {
+        let verb = actionName; 
+        if(actionName === "sleep") verb = "go to bed";
+        if(actionName === "tv") verb = "watch TV";
+        if(actionName === "park") verb = "go to the park";
+        if(actionName === "umbrella") verb = "use the umbrella";
+        
+        const phrases = [
+            `Let's ${verb}!`,
+            `Time to ${verb}.`,
+            `I want to ${verb}.`,
+            `It is time to ${verb}.`
+        ];
+        return phrases[Math.floor(Math.random() * phrases.length)];
+    }
+
+    // =========================================================
+    // 4. GAME LEVELS CONFIGURATION
+    // =========================================================
+    let LEVELS = [
+        // --- CUSTOM UPLOADED PAIRS / GROUPS ---
+        { label: "I see a blue cat.", type: "exact", target: "BLUE CAT.png", success: GIF_SEE_ANIMAL, requiredDistractors: ["PINK CAT.png"] },
+        { label: "I see a pink cat.", type: "exact", target: "PINK CAT.png", success: GIF_SEE_ANIMAL, requiredDistractors: ["BLUE CAT.png"] },
+
+        { label: "I see a dog on a skateboard.", type: "exact", target: "DOG SKATEBOARD.png", success: GIF_SKATE, requiredDistractors: ["DOG BIKE.png"] },
+        { label: "I see a dog on a bike.", type: "exact", target: "DOG BIKE.png", success: GIF_SEE_ANIMAL, requiredDistractors: ["DOG SKATEBOARD.png"] },
+
+        { label: "I see a big tiger.", type: "exact", target: "BIG TIGER.png", success: GIF_SEE_ANIMAL, requiredDistractors: ["SMALL TIGER.png"] },
+        { label: "I see a small tiger.", type: "exact", target: "SMALL TIGER.png", success: GIF_SEE_ANIMAL, requiredDistractors: ["BIG TIGER.png"] },
+
+        { label: "She is dancing.", type: "exact", target: "SHE DANCES.png", success: GIF_DANCE, requiredDistractors: ["HE DANCES.png", "THEY DANCE.png"] },
+        { label: "He is dancing.", type: "exact", target: "HE DANCES.png", success: GIF_DANCE, requiredDistractors: ["SHE DANCES.png", "THEY DANCE.png"] },
+        { label: "They are dancing.", type: "exact", target: "THEY DANCE.png", success: GIF_DANCE, requiredDistractors: ["SHE DANCES.png", "HE DANCES.png"] },
+
+        { label: "He is skating.", type: "exact", target: "HE SKATES.png", success: GIF_SKATE, requiredDistractors: ["SHE SKATES.png"] },
+        { label: "She is skating.", type: "exact", target: "SHE SKATES.png", success: GIF_SKATE, requiredDistractors: ["HE SKATES.png"] },
+
+        { label: "I want to eat chocolate ice-cream.", type: "exact", target: "CHOCOLATE ICE-CREAM.png", success: GIF_PIZZA, requiredDistractors: ["STRAWBERRY ICE-CREAM.png"] },
+        { label: "I want to eat strawberry ice-cream.", type: "exact", target: "STRAWBERRY ICE-CREAM.png", success: GIF_PIZZA, requiredDistractors: ["CHOCOLATE ICE-CREAM.png"] },
+
+        { label: "The ball is on the table.", type: "exact", target: "THE BALL IS ON THE TABLE.png", success: GIF_IDLE, requiredDistractors: ["THE BALL IS UNDER THE TABLE.png"] },
+        { label: "The ball is under the table.", type: "exact", target: "THE BALL IS UNDER THE TABLE.png", success: GIF_IDLE, requiredDistractors: ["THE BALL IS ON THE TABLE.png"] },
+
+        { label: "I want to eat a cake with pink icing.", type: "exact", target: "PINK ICING.png", success: GIF_CAKE, requiredDistractors: ["BLUE ICING.png", "YELLOW ICING.png"] },
+        { label: "I want to eat a cake with blue icing.", type: "exact", target: "BLUE ICING.png", success: GIF_CAKE, requiredDistractors: ["PINK ICING.png", "YELLOW ICING.png"] },
+        { label: "I see a cake with yellow icing.", type: "exact", target: "YELLOW ICING.png", success: GIF_CAKE, requiredDistractors: ["PINK ICING.png", "BLUE ICING.png"] },
+
+        { label: "I want to eat a mushroom pizza.", type: "exact", target: "MUSHROOM PIZZA.png", success: GIF_PIZZA, requiredDistractors: ["PEPPERONI PIZZA.png"] },
+        { label: "I want to eat a pepperoni pizza.", type: "exact", target: "PEPPERONI PIZZA.png", success: GIF_PIZZA, requiredDistractors: ["MUSHROOM PIZZA.png"] },
+
+        // --- ARASAAC ORIGINAL LEVELS ---
+        { label: "Cat", type: "animal", target: IMGS.cat, success: GIF_SEE_ANIMAL },
+        { label: "Lion", type: "animal", target: IMGS.lion, success: GIF_SEE_ANIMAL },
+        { label: "Penguin", type: "animal", target: IMGS.penguin, success: GIF_SEE_ANIMAL },
+        { label: "Giraffe", type: "animal", target: IMGS.giraffe, success: GIF_SEE_ANIMAL },
+        { label: "Dog", type: "animal", target: IMGS.dog, success: GIF_SEE_ANIMAL },
+        { label: "Monkey", type: "animal", target: IMGS.monkey, success: GIF_SEE_ANIMAL },
+        { label: "Shark", type: "animal", target: IMGS.shark, success: GIF_SEE_ANIMAL },
+        { label: "Koala", type: "animal", target: IMGS.koala, success: GIF_SEE_ANIMAL },
+        { label: "Cheetah", type: "animal", target: IMGS.cheetah, success: GIF_SEE_ANIMAL },
+        { label: "Tiger", type: "animal", target: IMGS.tiger, success: GIF_SEE_ANIMAL },
+        { label: "Pizza", type: "food", target: IMGS.pizza, success: GIF_PIZZA },
+        { label: "Milk", type: "food", target: IMGS.milk, success: GIF_MILK },
+        { label: "Hot Dog", type: "food", target: IMGS.hotdog, success: GIF_HOTDOG },
+        { label: "Cookies", type: "food", target: IMGS.cookies, success: GIF_COOKIES },
+        { label: "Banana", type: "food", target: IMGS.banana, success: GIF_BANANA },
+        { label: "Burger", type: "food", target: IMGS.burger, success: GIF_BURGER },
+        { label: "French Fries", type: "food", target: IMGS.fries, success: GIF_FRIES },
+        { label: "Chicken Wings", type: "food", target: IMGS.chicken, success: GIF_CHICKEN },
+        { label: "Coke", type: "food", target: IMGS.coke, success: GIF_COKE },
+        { label: "Water", type: "food", target: IMGS.water, success: GIF_WATER },
+        { label: "Pineapple", type: "food", target: IMGS.pineapple, success: GIF_PINEAPPLE },
+        { label: "sleep", type: "action", target: IMGS.sleep, success: GIF_BED },
+        { label: "tv", type: "action", target: IMGS.tv, success: GIF_TV },
+        { label: "dance", type: "action", target: IMGS.dance, success: GIF_DANCE },
+        { label: "skate", type: "action", target: IMGS.skate, success: GIF_SKATE },
+        { label: "read", type: "action", target: IMGS.read, success: GIF_READ },
+        { label: "bath", type: "action", target: IMGS.bath, success: GIF_BATH },
+        { label: "wash", type: "action", target: IMGS.wash, success: GIF_WASH },
+        { label: "brush", type: "action", target: IMGS.brush, success: GIF_BRUSH },
+        { label: "umbrella", type: "action", target: IMGS.umbrella, success: GIF_UMBRELLA },
+        { label: "park", type: "action", target: IMGS.park, success: GIF_PARK }
+    ];
+
+    // =========================================================
+    // 5. GAME ENGINE
+    // =========================================================
+    let currentIndex = 0;
+    let isLocked = false;
+    let currentText = ""; 
+    const synth = window.speechSynthesis;
+    let voices = [];
+
+    const gameStage = document.getElementById('game-stage');
+    const txtDisplay = document.getElementById('text-display');
+    const leftZone = document.getElementById('left-zone');
+    const rightZone = document.getElementById('right-zone');
+    const charImg = document.getElementById('char-img');
+    const dropTarget = document.getElementById('drop-target');
+
+    window.speechSynthesis.onvoiceschanged = () => { voices = window.speechSynthesis.getVoices(); };
+
+    function initGame() {
+        shuffleArray(LEVELS);
+        loadLevel();
+    }
+
+    function shuffleArray(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [array[i], array[j]] = [array[j], array[i]];
+        }
+    }
+
+    function loadLevel() {
+        isLocked = false;
+        const level = LEVELS[currentIndex];
+
+        // 1. Generate Dynamic Text based on type
+        if(level.type === 'animal') currentText = getAnimalSentence(level.label);
+        else if(level.type === 'food') currentText = getFoodSentence(level.label);
+        else if(level.type === 'action') currentText = getActionSentence(level.label);
+        else if(level.type === 'exact') currentText = level.label; 
+        else currentText = `Find the ${level.label}`;
+
+        // 2. Reset UI
+        txtDisplay.textContent = currentText;
+        charImg.src = GIF_IDLE; 
+        dropTarget.className = 'character-wrapper'; 
+        leftZone.innerHTML = '';
+        rightZone.innerHTML = '';
+
+        // 3. Create Options (Target + Required Distractors + Random Distractors)
+        let options = [level.target];
+        
+        if (level.requiredDistractors) {
+            level.requiredDistractors.forEach(dist => {
+                if (!options.includes(dist)) options.push(dist);
+            });
+        }
+        
+        while (options.length < 4) {
+            const randomImg = ALL_DISTRACTORS[Math.floor(Math.random() * ALL_DISTRACTORS.length)];
+            if (!options.includes(randomImg)) options.push(randomImg);
+        }
+        
+        options.sort(() => Math.random() - 0.5);
+
+        // 4. Distribute
+        createItems(options.slice(0, 2), leftZone, level);
+        createItems(options.slice(2, 4), rightZone, level);
+
+        // 5. Show Game
+        gameStage.style.opacity = '1';
+
+        // 6. Auto Speak
+        setTimeout(speakCurrent, 600);
+    }
+
+    function createItems(items, container, levelData) {
+        items.forEach(imgSrc => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.setAttribute('draggable', true);
+
+            const img = document.createElement('img');
+            img.src = imgSrc;
+            card.appendChild(img);
+
+            card.addEventListener('dragstart', (e) => {
+                if(isLocked) { e.preventDefault(); return; }
+                e.dataTransfer.setData('text/plain', imgSrc);
+                card.classList.add('dragging');
+            });
+            card.addEventListener('dragend', () => card.classList.remove('dragging'));
+
+            card.onclick = () => checkAnswer(imgSrc, levelData.target, levelData, card);
+
+            container.appendChild(card);
+        });
+    }
+
+    function checkAnswer(selectedImg, correctImg, levelData, cardElement) {
+        if (isLocked) return;
+
+        if (selectedImg === correctImg) {
+            handleSuccess(levelData, cardElement);
+        } else {
+            handleFailure(cardElement);
+        }
+    }
+
+    function handleSuccess(levelData, cardElement) {
+        isLocked = true;
+        
+        if(cardElement) cardElement.classList.add('correct-answer');
+
+        charImg.src = levelData.success;
+        dropTarget.classList.add('character-success');
+
+        const rewardText = REWARDS[Math.floor(Math.random() * REWARDS.length)];
+        speak(rewardText, 1.1);
+
+        setTimeout(() => {
+            gameStage.style.opacity = '0';
+            
+            setTimeout(() => {
+                currentIndex++;
+                if (currentIndex >= LEVELS.length) {
+                    currentIndex = 0;
+                    shuffleArray(LEVELS);
+                }
+                loadLevel();
+            }, 2000);
+
+        }, 3000); 
+    }
+
+    function handleFailure(cardElement) {
+        const oldSrc = charImg.src;
+        charImg.src = GIF_WRONG;
+        dropTarget.classList.add('character-wrong');
+
+        speak("Try again");
+
+        if(cardElement) {
+            cardElement.style.opacity = "0.5";
+            cardElement.style.transform = "scale(0.9)";
+        }
+
+        setTimeout(() => {
+            charImg.src = GIF_IDLE;
+            dropTarget.classList.remove('character-wrong');
+        }, 1500);
+    }
+
+    // --- Drop Logic ---
+    dropTarget.addEventListener('dragover', e => e.preventDefault());
+    dropTarget.addEventListener('drop', e => {
+        e.preventDefault();
+        const data = e.dataTransfer.getData('text/plain');
+        const level = LEVELS[currentIndex];
+        
+        const allCards = Array.from(document.querySelectorAll('.card'));
+        const match = allCards.find(c => c.querySelector('img').src === data);
+        
+        if (match) checkAnswer(data, level.target, level, match);
+    });
+
+    // --- Speech ---
+    function speakCurrent() {
+        if(isLocked) return;
+        speak(currentText);
+    }
+
+    function speak(text, rate=0.9) {
+        synth.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = rate;
+        const femaleVoice = voices.find(v => v.name.includes('Female') || v.name.includes('Google US English'));
+        if (femaleVoice) utter.voice = femaleVoice;
+        synth.speak(utter);
+    }
+
+    // Start
+    setTimeout(initGame, 500);
+
+</script>
+</body>
+</html>
